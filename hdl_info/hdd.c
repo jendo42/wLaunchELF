@@ -13,6 +13,9 @@
 #include "hdl.h"
 #include "apa.h"
 
+#define DEBUG_MODULE "hdl_info"
+#include "../debug.h"
+
 static hdl_games_list_t *games = NULL;
 static hio_t *g_hio = NULL;
 
@@ -177,7 +180,7 @@ int HdlRenameGame(const char *OldName, const char *NewName)
                 hdl_game_info_t *game = &games->games[i];
 
                 if (!strcmp(OldName, game->name)) {
-                    printf("Renaming Game %s To %s.\n", game->name, NewName);
+                    DPRINTF("Renaming Game %s To %s.", game->name, NewName);
                     strcpy(game->name, NewName);
                     if ((err = hdl_glist_write(g_hio, game)) == 0)
                         return 0;  // Return flag for no error
