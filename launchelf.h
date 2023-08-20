@@ -43,6 +43,7 @@
 #include <usbhdfsd-common.h>
 #include <hdl_info/ps2_hdd.h>
 #include <hdl_info/hdd.h>
+#include "hwinfo.h"
 
 #include <sio.h>
 #include <sior_rpc.h>

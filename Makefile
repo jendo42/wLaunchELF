@@ -14,6 +14,7 @@ EE_OBJS = main.o pad.o config.o elf.o draw.o loader_elf.o filer.o \
 	extflash_irx.o xfromman_irx.o xfromserv_irx.o \
 	dvrdrv_irx.o dvrfile_irx.o \
 	cdfs_irx.o ps2ftpd_irx.o ps2host_irx.o vmc_fs_irx.o ps2kbd_irx.o\
+	hwinfo.o \
 	hdd.o editor.o timer.o jpgviewer.o icon.o lang.o\
 	font_uLE.o makeicon.o chkesr.o allowdvdv_irx.o \
 	hdl_info/apa.o hdl_info/hdd.o hdl_info/hdl.o
