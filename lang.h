@@ -383,6 +383,8 @@ lang(329, Color_Folders, "Folders")
 lang(330, Color_ELFs, "ELFs")
 lang(331, Color_NotReadable, "Not Readable")
 lang(332, Color_FileReadable, "File Readable")
+//---------------------------------------------------------------------------
+lang(333, slots, "slot(s)")
 
     // clang-format on
     //---------------------------------------------------------------------------
