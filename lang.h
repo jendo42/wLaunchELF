@@ -385,6 +385,7 @@ lang(331, Color_NotReadable, "Not Readable")
 lang(332, Color_FileReadable, "File Readable")
 //---------------------------------------------------------------------------
 lang(333, slots, "slot(s)")
+lang(334, DIR_loading_contents, "Loading '%s', please wait...")
 
     // clang-format on
     //---------------------------------------------------------------------------
