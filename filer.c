@@ -4328,7 +4328,9 @@ int getFilePath(char *out, int cnfmode)
             drawMsg(msg0);
             browser_nfiles = setFileList(path, ext, files, cnfmode);
             DPRINTF(" -> found %d files", browser_nfiles);
-            if (!cnfmode) {  // Calculate free space (unless configuring)
+            if (!cnfmode) {         // Calculate free space (unless configuring)
+                vfreeSpaceType = 0;  // bytes, unless a PS1 MC is found below
+                vfreeSpace = FALSE;  // shown only if a device below reports it
                 if (!strncmp(path, "mc", 2)) {
                     mcGetInfo(path[2] - '0', 0, &mctype_PSx, &mcfreeSpace, NULL);
                     mcSync(0, NULL, &ret);
@@ -4336,11 +4338,12 @@ int getFilePath(char *out, int cnfmode)
                     if (mctype_PSx == sceMcTypePS2) {
                         // free space in bytes
                         freeSpace *= 1024;
-                    } else {
-                        // free space in slots
+                        vfreeSpace = TRUE;
+                    } else if (mctype_PSx == sceMcTypePS1) {
+                        // free space in slots, only meaningful for PS1 MCs
                         vfreeSpaceType = 1;
-                    }
-                    vfreeSpace = TRUE;
+                        vfreeSpace = TRUE;
+                    }  // no card or unknown type: show no free space
                 } else if (!strncmp(path, "xfrom", 5)) {
                     xfromGetInfo(0, 0, &mctype_PSx, &mcfreeSpace, NULL);
                     xfromSync(0, NULL, &ret);
