@@ -2071,10 +2071,10 @@ char *PathPad_menu(const char *path)
 //------------------------------
 // endfunc PathPad_menu
 //--------------------------------------------------------------
-static u64 getFileSizeRec(const char *path, const FILEINFO *file, int depth)
+static s64 getFileSizeRec(const char *path, const FILEINFO *file, int depth)
 {
     iox_stat_t stat;
-    u64 size, filesize;
+    s64 size, filesize;
     buffer_t *list;
     FILEINFO *files;
     char dir[MAX_PATH];
@@ -2101,14 +2101,20 @@ static u64 getFileSizeRec(const char *path, const FILEINFO *file, int depth)
         char party[MAX_NAME];
         int ret;
 
+        // The listing already holds the size (low 32 bits + high bits in Reserve2),
+        // which saves a stat call per file. Only entries without size info
+        // (e.g. host: elflist.txt entries) fall back to fileXioGetStat below.
+        size = file->stats.FileSizeByte | ((s64)file->stats.Reserve2 << 32);
+        if (size != 0)
+            return size;
+
         if (!strncmp(path, "hdd", 3)) {
             getHddParty(path, file, party, dir);
             ret = mountParty(party);
             if (ret < 0)
                 return 0;
             dir[3] = ret + '0';
-        }
-        if (!strncmp(path, "dvr_hdd", 7)) {
+        } else if (!strncmp(path, "dvr_hdd", 7)) {
             getHddDVRPParty(path, file, party, dir);
             ret = mountDVRPParty(party);
             if (ret < 0)
@@ -2119,14 +2125,16 @@ static u64 getFileSizeRec(const char *path, const FILEINFO *file, int depth)
         if (!strncmp(dir, "host:/", 6))
             makeHostPath(dir + 5, dir + 6);
 
-        fileXioGetStat(dir, &stat);
-        size = stat.size;
+        memset(&stat, 0, sizeof(stat));
+        if (fileXioGetStat(dir, &stat) < 0)
+            return -1;
+        size = stat.size | ((s64)stat.hisize << 32);
     }
     return size;
 }
-u64 getFileSize(const char *path, const FILEINFO *file)
+s64 getFileSize(const char *path, const FILEINFO *file)
 {
-    u64 size = getFileSizeRec(path, file, 0);
+    s64 size = getFileSizeRec(path, file, 0);
 
     freeDirLevels();
     return size;
@@ -2470,8 +2478,7 @@ restart_copy:  // restart point for PM_PSU_RESTORE to reprocess modified argumen
         getHddParty(inPath, &file, inParty, in);
         pfsin = mountParty(inParty);
         in[3] = pfsin + '0';
-    }
-    if (!strncmp(inPath, "dvr_hdd", 7)) {
+    } else if (!strncmp(inPath, "dvr_hdd", 7)) {
         getHddDVRPParty(inPath, &file, inParty, in);
         pfsin = mountDVRPParty(inParty);
         in[7] = pfsin + '0';
@@ -4622,7 +4629,7 @@ int getFilePath(char *out, int cnfmode)
 //--------------------------------------------------------------
 void submenu_func_GetSize(char *mess, const char *path, FILEINFO *files)
 {
-    u64 size;
+    s64 size;
     int ret, text_pos, text_inc, sel = -1;
 
     drawMsg(LNG(Checking_Size));
@@ -4634,14 +4641,17 @@ void submenu_func_GetSize(char *mess, const char *path, FILEINFO *files)
 
         for (i = size = 0; i < browser_nfiles; i++) {
             if (marks[i]) {
-                size += getFileSize(path, &files[i]);
+                s64 item = getFileSize(path, &files[i]);
+                if (item < 0) {
+                    size = -1;
+                    break;
+                }
+                size += item;
                 sel = i;  // for stat checking
             }
-            if (size < 0)
-                size = -1;
         }
     }
-    DPRINTF("size result = %llu", size);
+    DPRINTF("size result = %lld", size);
     if (size < 0) {
         strcpy(mess, LNG(Size_test_Failed));
         text_pos = strlen(mess);
@@ -4653,7 +4663,7 @@ void submenu_func_GetSize(char *mess, const char *path, FILEINFO *files)
         else if (size >= 1024)
             sprintf(mess, "%s = %.1fKB%n", LNG(SIZE), (double)size / 1024, &text_inc);
         else
-            sprintf(mess, "%s = %lluB%n", LNG(SIZE), size, &text_inc);
+            sprintf(mess, "%s = %lldB%n", LNG(SIZE), size, &text_inc);
         text_pos += text_inc;
     }
 
