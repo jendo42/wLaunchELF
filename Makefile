@@ -202,6 +202,7 @@ clean:
 	$(MAKE) -C AllowDVDV clean
 	$(MAKE) -C oldlibs/ps2ftpd clean
 	rm -rf githash.h $(EE_BIN) $(EE_BIN_PKD) $(EE_ASM_DIR) $(EE_OBJS_DIR)
+	rm -rf hdl_info/obj hdl_info/*.o hdl_info/*.irx hdl_info/*.elf
 
 rebuild: clean all
 
