@@ -2288,6 +2288,9 @@ int newdir(const char *path, const char *name)
 // be either a single file or a folder. In the latter case the
 // folder contents should also be copied, recursively.
 //--------------------------------------------------------------
+#define PASTE_DRAW_INTERVAL 200  // ms between progress redraws while pasting
+static u64 LastPasteDraw = 0;
+
 int copy(const char *outPath, const char *inPath, FILEINFO file, int recurses)
 {
     FILEINFO newfile, files[MAX_ENTRY];
@@ -2825,6 +2828,12 @@ non_PSU_RESTORE_init:
             remain_time = -1;                      // set time remaining as unknown
         }
 
+        // Redrawing waits for VSync, so limit it to a few times per second.
+        // Otherwise copying many small files is dominated by screen updates.
+        if ((Timer() - LastPasteDraw) < PASTE_DRAW_INTERVAL)
+            goto copy_chunk;
+        LastPasteDraw = Timer();
+
         sprintf(progress, "%s : %s", LNG(Pasting_file), file.name);
 
         sprintf(tmp, "\n%s : ", LNG(Remain_Size));
@@ -2891,6 +2900,7 @@ non_PSU_RESTORE_init:
                 goto copy_file_exit;  // go deal with it
             }
         }
+    copy_chunk:
         bytesRead = genRead(in_fd, buff, buffSize);
         bytesWritten = (bytesRead == buffSize) ? genWrite(out_fd, buff, buffSize) : 0;
         if ((bytesRead != buffSize) || (bytesWritten != buffSize)) {
