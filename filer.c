@@ -2,6 +2,7 @@
 // File name:   filer.c
 //--------------------------------------------------------------
 #include "launchelf.h"
+#include "sort.h"
 #include <errno.h>
 
 typedef struct
@@ -553,12 +554,13 @@ void nonDialog(const char *message)
 // return value causes the calling sort routine to adjust the
 // entry order, which does not occur for other return values.
 //--------------------------------------------------------------
-int cmpFile(FILEINFO *a, FILEINFO *b)  // Used for directory sort
+static int cmpFile(const void *pa, const void *pb, void *user)  // Used for directory sort
 {
-    int t = (file_sort == 2);
+    const FILEINFO *a = (const FILEINFO *)pa;
+    const FILEINFO *b = (const FILEINFO *)pb;
 
-    if (file_sort == 0)
-        return 0;  // return 0 for unsorted mode
+    (void)user;
+    int t = (file_sort == 2);
 
     if ((a->stats.AttrFile & MC_ATTR_OBJECT) == (b->stats.AttrFile & MC_ATTR_OBJECT)) {
         int i, n;
@@ -599,15 +601,15 @@ int cmpFile(FILEINFO *a, FILEINFO *b)  // Used for directory sort
         else
             n = strlen(a->name);
         for (i = 0; i <= n; i++) {
-            char ca, cb;
+            unsigned char ca, cb;
             int ret;
 
             if (t) {
                 ca = a->title[i];
                 cb = b->title[i];
             } else {
-                ca = a->name[i];
-                cb = b->name[i];
+                ca = (unsigned char)a->name[i];
+                cb = (unsigned char)b->name[i];
                 if (ca >= 'a' && ca <= 'z')
                     ca -= 0x20;
                 if (cb >= 'a' && cb <= 'z')
@@ -626,30 +628,33 @@ int cmpFile(FILEINFO *a, FILEINFO *b)  // Used for directory sort
         return 1;
 }
 //--------------------------------------------------------------
-void sort(FILEINFO *a, int left, int right)
+// Sorts 'count' entries of 'a' in place according to 'file_sort'.
+// The work is done on a pointer table, so entries are only moved once.
+static void sortFiles(FILEINFO *a, int count)
 {
-    FILEINFO pivot;
+    FILEINFO **table, *tmp;
+    int i;
 
-    if (left < right) {
-        int i, p;
+    if (file_sort == 0 || count < 2)
+        return;  // unsorted mode keeps the device order
 
-        pivot = a[left];
-        p = left;
-        for (i = left + 1; i <= right; i++) {
-            if (cmpFile(&a[i], &pivot) < 0) {
-                FILEINFO tmp;
-
-                p = p + 1;
-                tmp = a[p];
-                a[p] = a[i];
-                a[i] = tmp;
-            }
-        }
-        a[left] = a[p];
-        a[p] = pivot;
-        sort(a, left, p - 1);
-        sort(a, p + 1, right);
+    table = (FILEINFO **)malloc(count * sizeof(FILEINFO *));
+    tmp = (FILEINFO *)malloc(count * sizeof(FILEINFO));
+    if (table == NULL || tmp == NULL) {
+        free(table);
+        free(tmp);
+        return;  // not enough memory: leave the listing unsorted
     }
+
+    for (i = 0; i < count; i++)
+        table[i] = &a[i];
+    sortPointers((void **)table, count, cmpFile, NULL);
+    for (i = 0; i < count; i++)
+        tmp[i] = *table[i];
+    memcpy(a, tmp, count * sizeof(FILEINFO));
+
+    free(tmp);
+    free(table);
 }
 //--------------------------------------------------------------
 int readMC(const char *path, FILEINFO *info, int max)
@@ -3563,7 +3568,7 @@ int setFileList(const char *path, const char *ext, FILEINFO *files, int cnfmode)
         if (!strcmp(path, "hdd0:/") || !strcmp(path, "dvr_hdd0:/"))
             vfreeSpace = FALSE;
         else if (nfiles > 1)
-            sort(&files[1], 0, nfiles - 2);
+            sortFiles(&files[1], nfiles - 1);
         //-- End case for normal folder with file/folder links --
     }
     return nfiles;
