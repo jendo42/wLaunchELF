@@ -3424,12 +3424,16 @@ int setFileList(const char *path, const char *ext, FILEINFO *files, int cnfmode)
         files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
         strcpy(files[nfiles].name, "mc1:");
         files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
-        strcpy(files[nfiles].name, "xfrom0:");
-        files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
+        if (isPSX()) {
+            strcpy(files[nfiles].name, "xfrom0:");
+            files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
+        }
         strcpy(files[nfiles].name, "hdd0:");
         files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
-        strcpy(files[nfiles].name, "dvr_hdd0:");
-        files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
+        if (isPSX()) {
+            strcpy(files[nfiles].name, "dvr_hdd0:");
+            files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
+        }
         strcpy(files[nfiles].name, "cdfs:");
         files[nfiles++].stats.AttrFile = sceMcFileAttrSubdir;
         if ((cnfmode != USBD_IRX_CNF) && (cnfmode != USBKBD_IRX_CNF) && (cnfmode != USBMASS_IRX_CNF)) {

@@ -1698,6 +1698,18 @@ static int exists(char *path)
 //------------------------------
 // endfunc exists
 //---------------------------------------------------------------------------
+// Returns 1 on PSX (DESR) consoles, detected by rom0:PSXVER which only they have.
+int isPSX(void)
+{
+    static int psx = -1;
+
+    if (psx < 0)
+        psx = exists("rom0:PSXVER");
+    return psx;
+}
+//------------------------------
+// endfunc isPSX
+//---------------------------------------------------------------------------
 // uLE_related.  Tests if an uLE_related file exists or not.
 //
 // Note: please use genFixPath() for config files instead because this will not
