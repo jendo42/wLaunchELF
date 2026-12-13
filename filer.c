@@ -3,6 +3,7 @@
 //--------------------------------------------------------------
 #include "launchelf.h"
 #include "sort.h"
+#include "buffer.h"
 #include <errno.h>
 
 typedef struct
@@ -657,8 +658,23 @@ static void sortFiles(FILEINFO *a, int count)
     free(table);
 }
 //--------------------------------------------------------------
-int readMC(const char *path, FILEINFO *info, int max)
+static int listOutOfMemory;  // set when a listing could not grow
+
+// Makes sure entry 'n' of 'list' exists and is cleared.
+// Returns the (possibly moved) start of the entries, or NULL when out of memory.
+static FILEINFO *listSlot(buffer_t *list, int n)
 {
+    if (buffer_reserve(list, n + 1) < 0) {
+        listOutOfMemory = 1;
+        return NULL;
+    }
+    memset(&((FILEINFO *)list->data)[n], 0, sizeof(FILEINFO));
+    return (FILEINFO *)list->data;
+}
+//--------------------------------------------------------------
+static int readMC(const char *path, buffer_t *list, int max)
+{
+    FILEINFO *info = NULL;
     static sceMcTblGetDir mcDir[MAX_ENTRY] __attribute__((aligned(64)));
     char dir[MAX_PATH];
     int i, j, ret;
@@ -695,6 +711,8 @@ int readMC(const char *path, FILEINFO *info, int max)
             }
         }
 
+        if ((info = listSlot(list, j)) == NULL)
+            break;
         // fast copy entry name (32 bytes)
         u128 *dst = (u128 *)info[j].name;
         u128 *src = (u128 *)mcDir[i].EntryName;
@@ -710,8 +728,9 @@ int readMC(const char *path, FILEINFO *info, int max)
 //------------------------------
 // endfunc readMC
 //--------------------------------------------------------------
-int readXFROM(const char *path, FILEINFO *info, int max)
+static int readXFROM(const char *path, buffer_t *list, int max)
 {
+    FILEINFO *info = NULL;
     static sceMcTblGetDir mcDir[MAX_ENTRY] __attribute__((aligned(64)));
     char dir[MAX_PATH];
     int i, j, ret;
@@ -736,6 +755,8 @@ int readXFROM(const char *path, FILEINFO *info, int max)
         if (mcDir[i].AttrFile & sceMcFileAttrSubdir &&
             (!strcmp((char *)mcDir[i].EntryName, ".") || !strcmp((char *)mcDir[i].EntryName, "..")))
             continue;  // Skip pseudopaths "." and ".."
+        if ((info = listSlot(list, j)) == NULL)
+            break;
         strcpy(info[j].name, (char *)mcDir[i].EntryName);
         info[j].stats = mcDir[i];
         j++;
@@ -746,8 +767,9 @@ int readXFROM(const char *path, FILEINFO *info, int max)
 //------------------------------
 // endfunc readXFROM
 //--------------------------------------------------------------
-int readCD(const char *path, FILEINFO *info, int max)
+static int readCD(const char *path, buffer_t *list, int max)
 {
+    FILEINFO *info = NULL;
     iox_dirent_t record;
     int n = 0, dd = -1;
     u64 wait_start;
@@ -772,6 +794,8 @@ int readCD(const char *path, FILEINFO *info, int max)
         if ((FIO_S_ISDIR(record.stat.mode)) && (!strcmp(record.name, ".") || !strcmp(record.name, "..")))
             continue;  // Skip entry if pseudo-folder "." or ".."
 
+        if ((info = listSlot(list, n)) == NULL)
+            break;
         strcpy(info[n].name, record.name);
         clear_mcTable(&info[n].stats);
         if (FIO_S_ISDIR(record.stat.mode)) {
@@ -1120,8 +1144,9 @@ int genCmpFileExt(const char *filename, const char *extension)
 //------------------------------
 // endfunc genDclose
 //--------------------------------------------------------------
-int readVMC(const char *path, FILEINFO *info, int max)
+static int readVMC(const char *path, buffer_t *list, int max)
 {
+    FILEINFO *info = NULL;
     iox_dirent_t dirbuf;
     char dir[MAX_PATH];
     int i = 0, fd;
@@ -1136,6 +1161,8 @@ int readVMC(const char *path, FILEINFO *info, int max)
             (!strcmp(dirbuf.name, ".") || !strcmp(dirbuf.name, "..")))
             continue;  // Skip pseudopaths "." and ".."
 
+        if ((info = listSlot(list, i)) == NULL)
+            break;
         strcpy(info[i].name, dirbuf.name);
         clear_mcTable(&info[i].stats);
         //		if(dirbuf.stat.mode & FIO_S_IFDIR){  //NB: normal usage (non-vmcfs)
@@ -1174,8 +1201,9 @@ int readVMC(const char *path, FILEINFO *info, int max)
 //------------------------------
 // endfunc readVMC
 //--------------------------------------------------------------
-int readHDD(const char *path, FILEINFO *info, int max)
+static int readHDD(const char *path, buffer_t *list, int max)
 {
+    FILEINFO *info = NULL;
     iox_dirent_t dirbuf;
     char party[MAX_PATH], dir[MAX_PATH];
     int i = 0, fd, ret;
@@ -1187,6 +1215,8 @@ int readHDD(const char *path, FILEINFO *info, int max)
 
     if (!strcmp(path, "hdd0:/")) {
         for (i = 0; i < nparties; i++) {
+            if ((info = listSlot(list, i)) == NULL)
+                return i;
             strcpy(info[i].name, parties[i]);
             info[i].stats.AttrFile = MC_ATTR_norm_folder;
         }
@@ -1207,6 +1237,8 @@ int readHDD(const char *path, FILEINFO *info, int max)
             (!strcmp(dirbuf.name, ".") || !strcmp(dirbuf.name, "..")))
             continue;  // Skip pseudopaths "." and ".."
 
+        if ((info = listSlot(list, i)) == NULL)
+            break;
         strcpy(info[i].name, dirbuf.name);
         clear_mcTable(&info[i].stats);
         if (dirbuf.stat.mode & FIO_S_IFDIR) {
@@ -1236,8 +1268,9 @@ int readHDD(const char *path, FILEINFO *info, int max)
 //------------------------------
 // endfunc readHDD
 //--------------------------------------------------------------
-int readHDDDVRP(const char *path, FILEINFO *info, int max)
+static int readHDDDVRP(const char *path, buffer_t *list, int max)
 {
+    FILEINFO *info = NULL;
     iox_dirent_t dirbuf;
     char party[MAX_PATH], dir[MAX_PATH];
     int i = 0, fd, ret;
@@ -1249,6 +1282,8 @@ int readHDDDVRP(const char *path, FILEINFO *info, int max)
 
     if (!strcmp(path, "dvr_hdd0:/")) {
         for (i = 0; i < ndvrpparties; i++) {
+            if ((info = listSlot(list, i)) == NULL)
+                return i;
             strcpy(info[i].name, parties[i]);
             info[i].stats.AttrFile = MC_ATTR_norm_folder;
         }
@@ -1269,6 +1304,8 @@ int readHDDDVRP(const char *path, FILEINFO *info, int max)
             (!strcmp(dirbuf.name, ".") || !strcmp(dirbuf.name, "..")))
             continue;  // Skip pseudopaths "." and ".."
 
+        if ((info = listSlot(list, i)) == NULL)
+            break;
         strcpy(info[i].name, dirbuf.name);
         clear_mcTable(&info[i].stats);
         if (dirbuf.stat.mode & FIO_S_IFDIR) {
@@ -1322,8 +1359,9 @@ void scan_USB_mass(void)
 //------------------------------
 // endfunc scan_USB_mass
 //--------------------------------------------------------------
-int readMASS(const char *path, FILEINFO *info, int max)
+static int readMASS(const char *path, buffer_t *list, int max)
 {
+    FILEINFO *info = NULL;
     iox_dirent_t record;
     int n = 0, dd = -1;
 
@@ -1336,6 +1374,8 @@ int readMASS(const char *path, FILEINFO *info, int max)
         if ((FIO_S_ISDIR(record.stat.mode)) && (!strcmp(record.name, ".") || !strcmp(record.name, "..")))
             continue;  // Skip entry if pseudo-folder "." or ".."
 
+        if ((info = listSlot(list, n)) == NULL)
+            break;
         strcpy(info[n].name, record.name);
         clear_mcTable(&info[n].stats);
         if (FIO_S_ISDIR(record.stat.mode)) {
@@ -1423,8 +1463,9 @@ void initHOST(void)
     host_ready = 1;
 }
 //--------------------------------------------------------------
-int readHOST(const char *path, FILEINFO *info, int max)
+static int readHOST(const char *path, buffer_t *list, int max)
 {
+    FILEINFO *info = NULL;
     iox_dirent_t hostcontent;
     int hfd, rv, hostcount = 0;
     char *elflisttxt;
@@ -1457,6 +1498,8 @@ int readHOST(const char *path, FILEINFO *info, int max)
             if ((elflistchar == 0x0a) || (rv == size)) {
                 host_next[contentptr] = 0;
                 snprintf(host_path, sizeof(host_path), "%s%s", "host:", host_next);
+                if ((info = listSlot(list, hostcount)) == NULL)
+                    break;
                 clear_mcTable(&info[hostcount].stats);
                 if ((hfd = open(makeHostPath(Win_path, host_path), O_RDONLY)) >= 0) {
                     close(hfd);
@@ -1488,6 +1531,8 @@ int readHOST(const char *path, FILEINFO *info, int max)
             size_valid = 1;
             time_valid = 1;
             snprintf(Win_path, MAX_PATH - 1, "%s%s", host_path, hostcontent.name);
+            if ((info = listSlot(list, hostcount)) == NULL)
+                break;
             strcpy(info[hostcount].name, hostcontent.name);
             clear_mcTable(&info[hostcount].stats);
 
@@ -1508,37 +1553,82 @@ int readHOST(const char *path, FILEINFO *info, int max)
         }
     }
     fileXioDclose(hfd);
-    strcpy(info[hostcount].name, "\0");
     return hostcount;
 }
 //------------------------------
 // endfunc readHOST
 //--------------------------------------------------------------
-int getDir(const char *path, FILEINFO *info)
+// Reads the folder 'path' into 'list' (previous contents are dropped).
+// Returns the number of entries, or -ENOMEM if the listing is incomplete
+// because memory ran out (list->count then holds what was read).
+static int getDirList(const char *path, buffer_t *list)
 {
-    int max = MAX_ENTRY - 2;
+    int max = 0x7FFFFFFF;  // no limit, the list grows as needed
     int n;
 
-    if (!strncmp(path, "mc", 2))
-        n = readMC(path, info, max);
-    else if (!strncmp(path, "xfrom", 5))
-        n = readXFROM(path, info, max);
-    else if (!strncmp(path, "hdd", 3))
-        n = readHDD(path, info, max);
-    else if (!strncmp(path, "dvr_hdd", 7))
-        n = readHDDDVRP(path, info, max);
-    else if (!strncmp(path, "mass", 4))
-        n = readMASS(path, info, max);
-    else if (!strncmp(path, "cdfs", 4))
-        n = readCD(path, info, max);
-    else if (!strncmp(path, "host", 4))
-        n = readHOST(path, info, max);
-    else if (!strncmp(path, "vmc", 3))
-        n = readVMC(path, info, max);
-    else
-        return 0;
+    buffer_clear(list);
+    listOutOfMemory = 0;
 
+    if (!strncmp(path, "mc", 2))
+        n = readMC(path, list, max);
+    else if (!strncmp(path, "xfrom", 5))
+        n = readXFROM(path, list, max);
+    else if (!strncmp(path, "hdd", 3))
+        n = readHDD(path, list, max);
+    else if (!strncmp(path, "dvr_hdd", 7))
+        n = readHDDDVRP(path, list, max);
+    else if (!strncmp(path, "mass", 4))
+        n = readMASS(path, list, max);
+    else if (!strncmp(path, "cdfs", 4))
+        n = readCD(path, list, max);
+    else if (!strncmp(path, "host", 4))
+        n = readHOST(path, list, max);
+    else if (!strncmp(path, "vmc", 3))
+        n = readVMC(path, list, max);
+    else
+        n = 0;
+
+    if (n < 0)
+        n = 0;
+    list->count = n;
+    return listOutOfMemory ? -ENOMEM : n;
+}
+//--------------------------------------------------------------
+// Fixed-array variant, used by the browser: at most MAX_ENTRY - 2 entries.
+int getDir(const char *path, FILEINFO *info)
+{
+    buffer_t list = BUFFER_INIT(FILEINFO);
+    int n;
+
+    getDirList(path, &list);  // on memory shortage, show what could be read
+    n = list.count;
+    if (n > MAX_ENTRY - 2)
+        n = MAX_ENTRY - 2;
+    if (n > 0)
+        memcpy(info, list.data, n * sizeof(FILEINFO));
+    buffer_cleanup(&list);
     return n;
+}
+//--------------------------------------------------------------
+// One listing per recursion level, shared by copy(), delete() and
+// getFileSize(). Level n only ever uses dirLevel[n], so entries of a
+// parent level stay put while its children are processed, and the
+// memory is reused for all sibling folders at the same depth.
+// The levels are released when the top-level operation returns.
+static buffer_t dirLevel[MAX_RECURSE];
+
+static buffer_t *dirList(int level)
+{
+    dirLevel[level].size = sizeof(FILEINFO);
+    return &dirLevel[level];
+}
+
+static void freeDirLevels(void)
+{
+    int i;
+
+    for (i = 0; i < MAX_RECURSE; i++)
+        buffer_cleanup(&dirLevel[i]);
 }
 //--------------------------------------------------------------
 // getGameTitle below is used to extract the real save title of
@@ -1981,20 +2071,27 @@ char *PathPad_menu(const char *path)
 //------------------------------
 // endfunc PathPad_menu
 //--------------------------------------------------------------
-u64 getFileSize(const char *path, const FILEINFO *file)
+static u64 getFileSizeRec(const char *path, const FILEINFO *file, int depth)
 {
     iox_stat_t stat;
     u64 size, filesize;
-    FILEINFO files[MAX_ENTRY];
+    buffer_t *list;
+    FILEINFO *files;
     char dir[MAX_PATH];
 
     if (file->stats.AttrFile & sceMcFileAttrSubdir) {  // Folder object to size up
         int nfiles, i;
 
+        if (depth >= MAX_RECURSE)
+            return -1;
         sprintf(dir, "%s%s/", path, file->name);
-        nfiles = getDir(dir, files);
+        list = dirList(depth);
+        if (getDirList(dir, list) < 0)
+            return -1;
+        files = (FILEINFO *)list->data;
+        nfiles = list->count;
         for (i = size = 0; i < nfiles; i++) {
-            filesize = getFileSize(dir, &files[i]);  // recurse for each object in folder
+            filesize = getFileSizeRec(dir, &files[i], depth + 1);  // recurse for each object in folder
             if (filesize < 0)
                 return -1;
             else
@@ -2027,12 +2124,20 @@ u64 getFileSize(const char *path, const FILEINFO *file)
     }
     return size;
 }
+u64 getFileSize(const char *path, const FILEINFO *file)
+{
+    u64 size = getFileSizeRec(path, file, 0);
+
+    freeDirLevels();
+    return size;
+}
 //------------------------------
 // endfunc getFileSize
 //--------------------------------------------------------------
-int delete (const char *path, const FILEINFO *file)
+static int deleteRec(const char *path, const FILEINFO *file, int depth)
 {
-    FILEINFO files[MAX_ENTRY];
+    buffer_t *list;
+    FILEINFO *files;
     char party[MAX_NAME], dir[MAX_PATH], hdddir[MAX_PATH];
     int ret;
 
@@ -2057,10 +2162,16 @@ int delete (const char *path, const FILEINFO *file)
     if (file->stats.AttrFile & sceMcFileAttrSubdir) {  // Is the object to delete a folder ?
         int nfiles, i;
 
+        if (depth >= MAX_RECURSE)
+            return -1;
         strcat(dir, "/");
-        nfiles = getDir(dir, files);
+        list = dirList(depth);
+        if (getDirList(dir, list) < 0)
+            return -1;  // never delete a folder whose listing is incomplete
+        files = (FILEINFO *)list->data;
+        nfiles = list->count;
         for (i = 0; i < nfiles; i++) {
-            ret = delete (dir, &files[i]);  // recursively delete contents of folder
+            ret = deleteRec(dir, &files[i], depth + 1);  // recursively delete contents of folder
             if (ret < 0)
                 return -1;
         }
@@ -2101,6 +2212,13 @@ int delete (const char *path, const FILEINFO *file)
             ret = unlink(dir);
         }
     }
+    return ret;
+}
+int delete (const char *path, const FILEINFO *file)
+{
+    int ret = deleteRec(path, file, 0);
+
+    freeDirLevels();
     return ret;
 }
 //--------------------------------------------------------------
@@ -2296,14 +2414,27 @@ int newdir(const char *path, const char *name)
 #define PASTE_DRAW_INTERVAL 200  // ms between progress redraws while pasting
 static u64 LastPasteDraw = 0;
 
+static int copyRec(const char *outPath, const char *inPath, FILEINFO file, int recurses);
+
 int copy(const char *outPath, const char *inPath, FILEINFO file, int recurses)
 {
-    FILEINFO newfile, files[MAX_ENTRY];
+    int ret = copyRec(outPath, inPath, file, recurses);
+
+    if (recurses == 0)
+        freeDirLevels();
+    return ret;
+}
+//--------------------------------------------------------------
+static int copyRec(const char *outPath, const char *inPath, FILEINFO file, int recurses)
+{
+    buffer_t *list;
+    int list_ok;
+    FILEINFO newfile, *files;
     iox_stat_t iox_stat;
     char out[MAX_PATH], in[MAX_PATH], tmp[MAX_PATH * 2],
         progress[MAX_PATH * 4],
         *buff = NULL, inParty[MAX_NAME], outParty[MAX_NAME];
-    int nfiles, i;
+    int nfiles = 0, i;
     s64 size;
     int ret = -1, pfsout = -1, pfsin = -1, in_fd = -1, out_fd = -1, buffSize, bytesRead, bytesWritten;
     int dummy;
@@ -2318,8 +2449,8 @@ int copy(const char *outPath, const char *inPath, FILEINFO file, int recurses)
     int psu_pad_size = 0, PSU_restart_f = 0;
     char *cp, *np;
 
-    memset(&files, 0, sizeof(files));
-    mcT_files_p = (mcT_header *)&files[0].stats;
+    if (recurses >= MAX_RECURSE - 1)
+        return -1;  // folder tree too deep (PM_flag/PM_file/dirLevel limit)
 
     PM_flag[recurses + 1] = PM_NORMAL;  // assume normal mode for next level
     PM_file[recurses + 1] = -1;         // assume that no special file is needed
@@ -2526,7 +2657,24 @@ restart_copy:  // restart point for PM_PSU_RESTORE to reprocess modified argumen
         genLimObjName(out, 0);                        // Limit dest folder name
         strcat(out, "/");                             // Separate dest folder name
 
+        // The folder listing lives in the buffer of this recursion level,
+        // so it is only allocated for folders and reused for sibling folders.
+        list = dirList(recurses);
         if (PasteMode == PM_PSU_RESTORE && PSU_restart_f) {
+            list_ok = (buffer_resize(list, 1) == 0);  // PSU entries are handled one at a time
+            if (list_ok)
+                memset(list->data, 0, sizeof(FILEINFO));
+        } else {
+            list_ok = (getDirList(in, list) >= 0);  // never copy a partial folder silently
+            nfiles = list->count;
+        }
+        files = (FILEINFO *)list->data;  // may be NULL for an empty folder (nfiles == 0)
+        if (!list_ok) {
+            ret = -ENOMEM;
+            if (PasteMode == PM_PSU_RESTORE && PSU_restart_f)
+                genClose(PM_file[recurses + 1]);  // Close the PSU file
+        } else if (PasteMode == PM_PSU_RESTORE && PSU_restart_f) {
+            mcT_files_p = (mcT_header *)&files[0].stats;
             nfiles = PSU_content;
             for (i = 0; i < nfiles; i++) {
                 size = genRead(PM_file[recurses + 1], (void *)&PSU_head, sizeof(PSU_head));
@@ -2555,7 +2703,7 @@ restart_copy:  // restart point for PM_PSU_RESTORE to reprocess modified argumen
                 memcpy(files[0].name, PSU_head.name, sizeof(PSU_head.name));
                 files[0].name[sizeof(PSU_head.name)] = 0;
                 // Finally we can make the recursive call
-                if ((ret = copy(out, in, files[0], recurses + 1)) < 0)
+                if ((ret = copyRec(out, in, files[0], recurses + 1)) < 0)
                     break;
                 // We must also step past any file padding, for next header
                 if (psu_pad_size)
@@ -2581,12 +2729,12 @@ restart_copy:  // restart point for PM_PSU_RESTORE to reprocess modified argumen
                                               // It has to be done last, as timestamps would change when fixing files
                                               //--- This has been moved to a later clause, shared with PM_MC_RESTORE ---
         } else {                              // Any other mode than a valid PM_PSU_RESTORE
-            nfiles = getDir(in, files);
             for (i = 0; i < nfiles; i++) {
-                if ((ret = copy(out, in, files[i], recurses + 1)) < 0)
+                if ((ret = copyRec(out, in, files[i], recurses + 1)) < 0)
                     break;
             }  // ends main for loop for all modes other than valid PM_PSU_RESTORE
         }
+        buffer_clear(list);
         // folder contents are copied by the recursive call above, with error handling below
         if (ret < 0) {
             if (PM_flag[recurses + 1] == PM_PSU_BACKUP)
