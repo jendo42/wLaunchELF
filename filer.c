@@ -2769,7 +2769,10 @@ non_PSU_RESTORE_init:
         if (!strncmp(out, "host:/", 6))
             makeHostPath(out + 5, out + 6);
         genLimObjName(out, 0);                                // Limit dest file name
-        genRemove(out);                                       // Remove old file if present
+        // PFS truncates on O_TRUNC, so skip the extra remove there (saves a lookup per file).
+        // Other devices (MC, host, ...) keep the remove, as their truncation may be unreliable.
+        if (strncmp(out, "pfs", 3) && strncmp(out, "dvr_pfs", 7))
+            genRemove(out);  // Remove old file if present
         out_fd = genOpen(out, O_WRONLY | O_TRUNC | O_CREAT);  // Create new file
         if (out_fd < 0)
             goto copy_file_exit;
