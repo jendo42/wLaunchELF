@@ -2142,6 +2142,42 @@ s64 getFileSize(const char *path, const FILEINFO *file)
 //------------------------------
 // endfunc getFileSize
 //--------------------------------------------------------------
+#define PASTE_DRAW_INTERVAL 200  // ms between progress redraws while pasting/deleting
+
+static u64 LastDeleteDraw;
+static int DeleteCount, DeleteProgress_f;
+
+// Starts a new delete operation; the dialog only appears if it takes a while.
+static void deleteProgressReset(void)
+{
+    LastDeleteDraw = Timer();
+    DeleteCount = 0;
+    DeleteProgress_f = 0;
+}
+
+// Shows delete progress a few times per second. Returns -1 if the user cancelled.
+static int deleteProgress(const char *name)
+{
+    char msg[MAX_NAME + 128];
+
+    if ((Timer() - LastDeleteDraw) < PASTE_DRAW_INTERVAL)
+        return 0;
+    LastDeleteDraw = Timer();
+
+    sprintf(msg, "%s : %s\n%s : %d", LNG(deleting), name, LNG(Deleted_items), DeleteCount);
+    if (DeleteProgress_f)
+        nonDialog(NULL);  // clean up the previous report
+    nonDialog(msg);
+    DeleteProgress_f = 1;
+    drawMsg(name);
+    if (readpad() && new_pad) {
+        if (ynDialog(LNG(Continue_deleting)) < 0)
+            return -1;
+        LastDeleteDraw = 0;  // redraw at once after the dialog
+    }
+    return 0;
+}
+//--------------------------------------------------------------
 static int deleteRec(const char *path, const FILEINFO *file, int depth)
 {
     buffer_t *list;
@@ -2166,6 +2202,9 @@ static int deleteRec(const char *path, const FILEINFO *file, int depth)
     genLimObjName(dir, 0);
     if (!strncmp(dir, "host:/", 6))
         makeHostPath(dir + 5, dir + 6);
+
+    if (deleteProgress(file->name) < 0)
+        return -1;  // cancelled by the user
 
     if (file->stats.AttrFile & sceMcFileAttrSubdir) {  // Is the object to delete a folder ?
         int nfiles, i;
@@ -2220,6 +2259,8 @@ static int deleteRec(const char *path, const FILEINFO *file, int depth)
             ret = unlink(dir);
         }
     }
+    if (ret >= 0)
+        DeleteCount++;
     return ret;
 }
 int delete (const char *path, const FILEINFO *file)
@@ -2419,7 +2460,6 @@ int newdir(const char *path, const char *name)
 // be either a single file or a folder. In the latter case the
 // folder contents should also be copied, recursively.
 //--------------------------------------------------------------
-#define PASTE_DRAW_INTERVAL 200  // ms between progress redraws while pasting
 static u64 LastPasteDraw = 0;
 
 static int copyRec(const char *outPath, const char *inPath, FILEINFO file, int recurses);
@@ -4127,6 +4167,8 @@ int getFilePath(char *out, int cnfmode)
 
                         if (ret > 0) {
                             int first_deleted = 0;
+
+                            deleteProgressReset();
                             if (nmarks == 0) {
                                 strcpy(tmp, files[browser_sel].name);
                                 if (files[browser_sel].stats.AttrFile & sceMcFileAttrSubdir)
@@ -4765,6 +4807,7 @@ void subfunc_Paste(char *mess, const char *path)
         if (ret < 0)
             break;
         if (browser_cut) {
+            deleteProgressReset();
             ret = delete (clipPath, &clipFiles[i]);
             if (ret < 0)
                 break;

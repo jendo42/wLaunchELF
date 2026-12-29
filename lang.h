@@ -386,6 +386,8 @@ lang(332, Color_FileReadable, "File Readable")
 //---------------------------------------------------------------------------
 lang(333, slots, "slot(s)")
 lang(334, DIR_loading_contents, "Loading '%s', please wait...")
+lang(335, Deleted_items, "Deleted items")
+lang(336, Continue_deleting, "Continue deleting ?")
 
     // clang-format on
     //---------------------------------------------------------------------------
