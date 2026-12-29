@@ -211,11 +211,14 @@ $(EE_ASM_DIR):
 
 $(EE_OBJS_DIR)%.o: $(EE_SRC_DIR)%.c
 	@mkdir -p $(dir $@)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -c $< -o $@
 
 $(EE_OBJS_DIR)%.o: $(EE_ASM_DIR)%.c
 	@mkdir -p $(dir $@)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -c $< -o $@
+
+# Rebuild objects when a header they include changes (e.g. lang.h)
+-include $(EE_OBJS:.o=.d)
 
 endif
 
