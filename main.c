@@ -2328,6 +2328,21 @@ enum BOOT_DEVICE {
     BOOT_DEV_UNKNOWN = -1
 };
 
+//---------------------------------------------------------------------------
+// Older launchers (including earlier wLaunchELF builds) pass an HDD boot path
+// as partition + mount path without a separator, e.g. "__commonpfs0:/APPS/X.ELF".
+// Insert the missing ':' so it parses like "__common:pfs0:/APPS/X.ELF".
+static void fixHddBootPath(char *temp, const char *pfs)
+{
+    size_t len = strlen(pfs);
+    char *q = strstr(temp, pfs);
+
+    if (q != NULL && q > temp && q[-1] != ':' && q[len] >= '0' && q[len] <= '9' && q[len + 1] == ':') {
+        memmove(q + 1, q, strlen(q) + 1);
+        *q = ':';
+    }
+}
+//---------------------------------------------------------------------------
 int main(int argc, char *argv[])
 {
     int event, post_event = 0;
@@ -2381,6 +2396,7 @@ int main(int argc, char *argv[])
                 Standard HDD path format: hdd0:partition:pfs:path/to/file
                 However, (older) homebrew may not use this format. */
             strcpy(temp, boot_path + 5);  // Skip "hdd0:" when copying.
+            fixHddBootPath(temp, "pfs");
             t = strchr(temp, ':');        // Check if the separator between the block device & the path exists.
             if (t != NULL) {
                 const char *p;
@@ -2406,6 +2422,7 @@ int main(int argc, char *argv[])
                 Standard HDD path format: dvr_hdd0:partition:pfs:path/to/file
                 However, (older) homebrew may not use this format. */
             strcpy(temp, boot_path + 9);  // Skip "dvr_hdd0:" when copying.
+            fixHddBootPath(temp, "dvr_pfs");
             t = strchr(temp, ':');        // Check if the separator between the block device & the path exists.
             if (t != NULL) {
                 const char *p;

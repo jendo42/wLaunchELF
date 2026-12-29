@@ -182,7 +182,16 @@ void RunLoaderElf(char *filename, char *party)
 #endif
     }
 
-    LoadELFFromFileWithPartition(filename, party, 0, NULL);
+    // The loader passes partition + filename as argv[0] of the new ELF, with
+    // nothing in between. Add the ':' separator so it reads like the standard
+    // "hdd0:partition:pfs0:/path" and the launched ELF can find its own folder.
+    if (party[0] != '\0' && party[strlen(party) - 1] != ':') {  // never add a second ':'
+        char bootParty[MAX_PATH];
+
+        snprintf(bootParty, sizeof(bootParty), "%s:", party);
+        LoadELFFromFileWithPartition(filename, bootParty, 0, NULL);
+    } else
+        LoadELFFromFileWithPartition(filename, party, 0, NULL);
     exit(126);
 #if 0
     /* NB: LOADER.ELF is embedded  */
