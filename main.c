@@ -758,7 +758,7 @@ static void load_ps2atad(void)
                                "\0"
                                "-n"
                                "\0"
-                               "40";
+                               "64";  // PFS cache buffers (was 40; 128 does not fit in IOP RAM)
 
         SifExecModuleBuffer(ps2fs_irx, size_ps2fs_irx, sizeof(pfsarg), pfsarg, &ret);
         have_ps2fs = 1;
